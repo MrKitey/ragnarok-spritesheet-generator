@@ -46,11 +46,14 @@ pub struct ClassBrowser {
     pub selected: Option<PathBuf>,
 }
 
-pub enum HeadgearRow {
+/// One visible row of a class tree (Body, Head, Headgear).
+pub enum ClassRow {
     Class {
         stem: String,
         label: String,
         expanded: bool,
+        /// Gender of the selected sprite under this class, shown when collapsed.
+        held: Option<bool>,
     },
     Gender {
         stem: String,
@@ -65,6 +68,40 @@ pub enum HeadgearRow {
         label: String,
         selected: bool,
     },
+}
+
+/// Search text and gender filter of the browser panel.
+#[derive(Default)]
+pub struct ListFilter {
+    pub query: String,
+    pub gender: Option<Gender>,
+}
+
+impl ListFilter {
+    pub fn is_active(&self) -> bool {
+        !self.query.trim().is_empty() || self.gender.is_some()
+    }
+
+    /// Case-insensitive substring match on a display label.
+    pub fn matches(&self, label: &str) -> bool {
+        let q = self.query.trim();
+        q.is_empty() || label.to_lowercase().contains(&q.to_lowercase())
+    }
+
+    pub fn keeps_gender(&self, is_male: bool) -> bool {
+        match self.gender {
+            None => true,
+            Some(g) => (g == Gender::Male) == is_male,
+        }
+    }
+
+    /// Class entry visible: label matches and at least one kept gender has sprites.
+    pub fn keeps(&self, entry: &ClassEntry) -> bool {
+        self.matches(&entry.label)
+            && [(true, &entry.male), (false, &entry.female)]
+                .iter()
+                .any(|(m, v)| !v.is_empty() && self.keeps_gender(*m))
+    }
 }
 
 /// Korean then ANSI folder name candidates for body sprites.
@@ -130,20 +167,27 @@ pub const HEAD_PALETTE_SEGMENTS: &[&[&str]] = &[
     &["머리"],
 ];
 
-pub fn build_headgear_rows(browser: &ClassBrowser) -> Vec<HeadgearRow> {
+pub fn build_class_rows(browser: &ClassBrowser, filter: &ListFilter) -> Vec<ClassRow> {
+    // A search opens every matching class, like the mockup.
+    let force_open = !filter.query.trim().is_empty();
     let mut rows = Vec::with_capacity(browser.entries.len() * 2);
-    for entry in &browser.entries {
-        let expanded = browser.expanded.contains(&entry.stem);
-        rows.push(HeadgearRow::Class {
+    for entry in browser.entries.iter().filter(|e| filter.keeps(e)) {
+        let expanded = force_open || browser.expanded.contains(&entry.stem);
+        let held = [(true, &entry.male), (false, &entry.female)]
+            .iter()
+            .find(|(_, v)| v.iter().any(|x| browser.selected.as_ref() == Some(&x.path)))
+            .map(|(m, _)| *m);
+        rows.push(ClassRow::Class {
             stem: entry.stem.clone(),
             label: entry.label.clone(),
             expanded,
+            held,
         });
         if !expanded {
             continue;
         }
         for (is_male, variants) in [(true, &entry.male), (false, &entry.female)] {
-            if variants.is_empty() {
+            if variants.is_empty() || !filter.keeps_gender(is_male) {
                 continue;
             }
             let gkey = (entry.stem.clone(), is_male);
@@ -153,7 +197,7 @@ pub fn build_headgear_rows(browser: &ClassBrowser) -> Vec<HeadgearRow> {
                 && variants
                     .first()
                     .is_some_and(|v| browser.selected.as_ref() == Some(&v.path));
-            rows.push(HeadgearRow::Gender {
+            rows.push(ClassRow::Gender {
                 stem: entry.stem.clone(),
                 is_male,
                 multi,
@@ -163,7 +207,7 @@ pub fn build_headgear_rows(browser: &ClassBrowser) -> Vec<HeadgearRow> {
             });
             if multi && g_expanded {
                 for v in variants {
-                    rows.push(HeadgearRow::Variant {
+                    rows.push(ClassRow::Variant {
                         path: v.path.clone(),
                         label: v.label.clone(),
                         selected: browser.selected.as_ref() == Some(&v.path),
@@ -175,12 +219,12 @@ pub fn build_headgear_rows(browser: &ClassBrowser) -> Vec<HeadgearRow> {
     rows
 }
 
-pub fn collect_sprite_paths(browser: &ClassBrowser) -> Vec<PathBuf> {
+pub fn collect_sprite_paths(browser: &ClassBrowser, filter: &ListFilter) -> Vec<PathBuf> {
     let mut paths = Vec::new();
-    for entry in &browser.entries {
-        for variants in [&entry.male, &entry.female] {
-            for v in variants {
-                paths.push(v.path.clone());
+    for entry in browser.entries.iter().filter(|e| filter.keeps(e)) {
+        for (is_male, variants) in [(true, &entry.male), (false, &entry.female)] {
+            if filter.keeps_gender(is_male) {
+                paths.extend(variants.iter().map(|v| v.path.clone()));
             }
         }
     }
@@ -740,6 +784,46 @@ mod tests {
         assert_eq!(browser.entries[0].stem, "초보자");
         assert_eq!(browser.entries[0].male.len(), 1);
         assert_eq!(browser.entries[0].female.len(), 1);
+    }
+
+    fn two_class_browser() -> ClassBrowser {
+        let dir = tempfile::tempdir().expect("tmp");
+        let body = dir.path().join("몸통");
+        fixtures::write_pair(&body.join("남"), "초보자_남").expect("pair");
+        fixtures::write_pair(&body.join("여"), "초보자_여").expect("pair");
+        fixtures::write_pair(&body.join("남"), "검사_남").expect("pair");
+        scan_class_dir(&body).expect("scan")
+    }
+
+    #[test]
+    fn list_filter_query_and_gender() {
+        let browser = two_class_browser();
+        let all = ListFilter::default();
+        assert!(!all.is_active());
+        assert_eq!(collect_sprite_paths(&browser, &all).len(), 3);
+
+        let female = ListFilter { query: String::new(), gender: Some(Gender::Female) };
+        assert_eq!(collect_sprite_paths(&browser, &female).len(), 1);
+
+        let label = browser.entries[0].label.clone();
+        let by_name = ListFilter { query: label.to_uppercase(), gender: None };
+        assert!(by_name.keeps(&browser.entries[0]));
+        assert!(!ListFilter { query: "zzz".into(), gender: None }.keeps(&browser.entries[0]));
+    }
+
+    #[test]
+    fn class_rows_search_opens_groups() {
+        let browser = two_class_browser();
+        let collapsed = build_class_rows(&browser, &ListFilter::default());
+        assert_eq!(collapsed.len(), 2);
+
+        let label = browser.entries[0].label.clone();
+        let rows = build_class_rows(
+            &browser,
+            &ListFilter { query: label, gender: Some(Gender::Male) },
+        );
+        assert!(matches!(rows[0], ClassRow::Class { expanded: true, .. }));
+        assert!(rows[1..].iter().all(|r| matches!(r, ClassRow::Gender { is_male: true, .. })));
     }
 
     #[test]

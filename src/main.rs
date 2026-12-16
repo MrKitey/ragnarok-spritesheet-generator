@@ -13,7 +13,8 @@ use std::sync::Arc;
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1100.0, 720.0])
+            .with_inner_size([1280.0, 800.0])
+            .with_min_inner_size([1024.0, 640.0])
             .with_title(strings::WINDOW_TITLE),
         wgpu_options: wgpu_options(),
         ..Default::default()
@@ -21,7 +22,11 @@ fn main() -> eframe::Result<()> {
     eframe::run_native(
         strings::APP_NAME,
         options,
-        Box::new(|_cc| Ok(Box::new(SpriteEditorApp::default()))),
+        Box::new(|cc| {
+            egui_extras::install_image_loaders(&cc.egui_ctx);
+            ui::theme::apply(&cc.egui_ctx);
+            Ok(Box::new(SpriteEditorApp::default()))
+        }),
     )
 }
 

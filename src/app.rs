@@ -3,7 +3,7 @@ use rand::seq::IndexedRandom;
 use sprite_editor::compose::{
     compose_frame, load_pair, sprite_sel_from_name, RandomResult, SpritePair, SpriteSel,
 };
-use sprite_editor::jobs::BusyJob;
+use sprite_editor::jobs::{BusyJob, Progress};
 use sprite_editor::names::{self, Gender};
 use sprite_editor::pal;
 use sprite_editor::palette::{
@@ -13,7 +13,8 @@ use sprite_editor::palette::{
 use sprite_editor::render::{build_spritesheet, AttachMode, RenderedFrame};
 use sprite_editor::scan::{
     collect_sprite_paths, collect_weapon_paths, expand_for_sprite, find_class_dir, scan_class_dir,
-    scan_headgear_dir, scan_weapon_dir, ClassBrowser, FolderBrowser, BODY_PALETTE_SEGMENTS,
+    scan_headgear_dir, scan_weapon_dir, ClassBrowser, FolderBrowser, ListFilter,
+    BODY_PALETTE_SEGMENTS,
     BODY_SEGMENTS, HEADGEAR_SEGMENTS, HEAD_PALETTE_SEGMENTS, HEAD_SEGMENTS, WEAPON_ROOT_SEGMENTS,
 };
 use sprite_editor::strings;
@@ -34,7 +35,6 @@ pub(crate) enum SideTab {
     Headgears,
     BodyPal,
     HeadPal,
-    Sprite,
 }
 
 pub(crate) enum JobResult {
@@ -67,6 +67,9 @@ pub struct SpriteEditorApp {
     pub(crate) head_palettes: PaletteList,
     pub(crate) palette_index: Option<PaletteIndex>,
     pub(crate) palette_index_rx: Option<Receiver<PaletteIndex>>,
+    pub(crate) palette_progress: Option<Arc<Progress>>,
+    /// Search text + gender filter of the browser list. Cleared on tab change.
+    pub(crate) filter: ListFilter,
     pub(crate) side_tab: SideTab,
     pub(crate) action_idx: usize,
     pub(crate) frame_idx: usize,
@@ -107,14 +110,16 @@ impl Default for SpriteEditorApp {
             head_palettes: PaletteList::default(),
             palette_index: None,
             palette_index_rx: None,
+            palette_progress: None,
+            filter: ListFilter::default(),
             side_tab: SideTab::Folder,
             action_idx: 0,
             frame_idx: 0,
             playing: false,
             last_tick: Instant::now(),
-            zoom: 2.0,
+            zoom: 3.0,
             show_anchors: false,
-            show_origin: false,
+            show_origin: true,
             show_checker: true,
             status: strings::STATUS_OPEN_HINT.into(),
             texture: None,
@@ -143,51 +148,47 @@ impl eframe::App for SpriteEditorApp {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        use crate::ui::theme;
         let busy = self.busy.is_some();
+        let bar = |fill| egui::Frame::new().fill(fill).stroke(egui::Stroke::new(1.0, theme::BORDER));
 
-        egui::Panel::top("top").show(ui, |ui| {
-            ui.add_enabled_ui(!busy, |ui| {
-                ui.horizontal(|ui| {
-                    if ui.button(strings::BTN_OPEN_FOLDER).clicked() {
-                        self.open_folder();
-                    }
-                    if self.data_ready() && ui.button(strings::BTN_RANDOM).clicked() {
-                        self.load_random();
-                    }
-                    if ui
-                        .add_enabled(self.has_selection(), egui::Button::new(strings::BTN_RESET_ALL))
-                        .clicked()
-                    {
-                        self.reset_selection();
-                    }
-                    ui.separator();
-                    ui.checkbox(&mut self.show_anchors, strings::CHK_ANCHORS);
-                    ui.checkbox(&mut self.show_origin, strings::CHK_ORIGIN);
-                    ui.checkbox(&mut self.show_checker, strings::CHK_CHECKER);
-                    ui.add(egui::Slider::new(&mut self.zoom, 0.5..=8.0).text(strings::SLIDER_ZOOM));
-                });
+        egui::Panel::top("header")
+            .frame(bar(theme::PANEL).inner_margin(egui::Margin::symmetric(16, 10)))
+            .show(ui, |ui| ui.add_enabled_ui(!busy, |ui| self.draw_header(ui)));
+
+        egui::Panel::bottom("status")
+            .exact_size(30.0)
+            .frame(bar(theme::RAIL).inner_margin(egui::Margin::symmetric(12, 0)))
+            .show(ui, |ui| self.draw_status(ui));
+
+        egui::Panel::left("rail")
+            .exact_size(64.0)
+            .resizable(false)
+            .frame(bar(theme::RAIL).inner_margin(egui::Margin::symmetric(4, 10)))
+            .show(ui, |ui| ui.add_enabled_ui(!busy, |ui| self.draw_rail(ui)));
+
+        egui::Panel::left("browser")
+            .default_size(248.0)
+            .min_size(200.0)
+            .max_size(400.0)
+            .frame(bar(theme::PANEL).inner_margin(egui::Margin { left: 8, right: 8, top: 14, bottom: 8 }))
+            .show(ui, |ui| ui.add_enabled_ui(!busy, |ui| self.draw_browser(ui)));
+
+        egui::Panel::right("details")
+            .default_size(300.0)
+            .min_size(240.0)
+            .max_size(420.0)
+            .frame(bar(theme::PANEL))
+            .show(ui, |ui| ui.add_enabled_ui(!busy, |ui| self.draw_details(ui)));
+
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(theme::CANVAS))
+            .show(ui, |ui| {
+                egui::Panel::bottom("playback")
+                    .frame(bar(theme::PANEL).inner_margin(egui::Margin::symmetric(16, 12)))
+                    .show(ui, |ui| ui.add_enabled_ui(!busy, |ui| self.draw_playback(ui)));
+                self.draw_center(ui);
             });
-            ui.label(&self.status);
-        });
-
-        if self.has_side_content() {
-            egui::Panel::left("side_tabs")
-                .default_size(300.0)
-                .min_size(240.0)
-                .show(ui, |ui| {
-                    ui.add_enabled_ui(!busy, |ui| {
-                        self.draw_side_tabs(ui);
-                    });
-                });
-        }
-
-        egui::CentralPanel::default().show(ui, |ui| {
-            self.draw_preview(ui);
-        });
-
-        if busy {
-            self.draw_busy_overlay(ui.ctx());
-        }
     }
 }
 
@@ -218,17 +219,6 @@ pub(crate) enum PaletteAction {
 }
 
 impl SpriteEditorApp {
-    pub(crate) fn has_side_content(&self) -> bool {
-        self.folder.is_some()
-            || self.body_classes.is_some()
-            || self.head_classes.is_some()
-            || self.weapon_classes.is_some()
-            || self.headgear_dir.is_some()
-            || self.base.is_some()
-            || (self.body_palette_dir.is_some() && self.body_sel.is_some())
-            || (self.head_palette_dir.is_some() && self.head_sel.is_some())
-    }
-
     pub(crate) fn tab_available(&self, tab: SideTab) -> bool {
         match tab {
             SideTab::Folder => self.folder.is_some(),
@@ -238,7 +228,6 @@ impl SpriteEditorApp {
             SideTab::Headgears => self.headgear_dir.is_some(),
             SideTab::BodyPal => self.body_palette_dir.is_some() && self.body_sel.is_some(),
             SideTab::HeadPal => self.head_palette_dir.is_some() && self.head_sel.is_some(),
-            SideTab::Sprite => self.base.is_some(),
         }
     }
 
@@ -254,13 +243,30 @@ impl SpriteEditorApp {
             SideTab::Headgears,
             SideTab::BodyPal,
             SideTab::HeadPal,
-            SideTab::Sprite,
         ] {
             if self.tab_available(tab) {
                 self.side_tab = tab;
                 return;
             }
         }
+    }
+
+    pub(crate) fn set_side_tab(&mut self, tab: SideTab) {
+        if self.side_tab != tab {
+            self.side_tab = tab;
+            self.filter.query.clear();
+        }
+    }
+
+    /// Running background work as (label, done, total). total == 0 means unknown.
+    pub(crate) fn current_task(&self) -> Option<(String, usize, usize)> {
+        if let Some(job) = &self.busy {
+            let (done, total) = job.progress.get();
+            return Some((job.label.clone(), done, total));
+        }
+        let progress = self.palette_progress.as_ref()?;
+        let (done, total) = progress.get();
+        Some((strings::PALETTE_INDEXING.trim_end_matches('…').to_string(), done, total))
     }
 
     pub(crate) fn class_browser(&self, kind: ClassKind) -> Option<&ClassBrowser> {
@@ -317,6 +323,8 @@ impl SpriteEditorApp {
 
         let (job, tx) = BusyJob::start(strings::JOB_EXPORT_SHEET);
         self.status = job.label.clone();
+        let progress = Arc::clone(&job.progress);
+        progress.set_total(n_actions);
         self.busy = Some(job);
 
         thread::spawn(move || {
@@ -325,9 +333,14 @@ impl SpriteEditorApp {
                     .iter()
                     .map(|(s, a, m)| (s.as_ref(), a.as_ref(), *m))
                     .collect();
-                let sheet = build_spritesheet(&base_spr, &base_act, &extras, 2, &|action| {
-                    anchor_offsets.get(&action).copied().unwrap_or((0, 0))
-                })?;
+                let sheet = build_spritesheet(
+                    &base_spr,
+                    &base_act,
+                    &extras,
+                    2,
+                    &|action| anchor_offsets.get(&action).copied().unwrap_or((0, 0)),
+                    &|_| progress.step(),
+                )?;
                 let width = sheet.width;
                 let height = sheet.height;
                 let img = image::RgbaImage::from_raw(width, height, sheet.pixels)
@@ -429,7 +442,6 @@ impl SpriteEditorApp {
         };
 
         self.status = strings::status_random_ok(&body_name, &head_name);
-        self.side_tab = SideTab::Sprite;
     }
 
     fn tick_animation(&mut self) {
@@ -480,6 +492,14 @@ impl SpriteEditorApp {
                 self.body_palettes = PaletteList::default();
                 self.head_palettes = PaletteList::default();
                 self.palette_index = None;
+                self.reset_selection();
+                self.status = strings::status_folder(&name);
+                self.filter = ListFilter::default();
+                self.side_tab = if self.body_classes.is_some() {
+                    SideTab::Body
+                } else {
+                    SideTab::Folder
+                };
                 self.start_palette_index();
                 self.start_headgear_index();
             }
@@ -499,6 +519,7 @@ impl SpriteEditorApp {
                 self.head_palettes = PaletteList::default();
                 self.palette_index = None;
                 self.palette_index_rx = None;
+                self.palette_progress = None;
             }
         }
     }
@@ -541,12 +562,15 @@ impl SpriteEditorApp {
         let head_dir = self.head_palette_dir.clone();
         if body_dir.is_none() && head_dir.is_none() {
             self.palette_index_rx = None;
+            self.palette_progress = None;
             return;
         }
         let (tx, rx) = mpsc::channel();
         self.palette_index_rx = Some(rx);
+        let progress = Arc::new(Progress::default());
+        self.palette_progress = Some(Arc::clone(&progress));
         thread::spawn(move || {
-            let index = build_palette_index(body_dir.as_deref(), head_dir.as_deref());
+            let index = build_palette_index(body_dir.as_deref(), head_dir.as_deref(), &progress);
             let _ = tx.send(index);
         });
     }
@@ -558,6 +582,7 @@ impl SpriteEditorApp {
         match rx.try_recv() {
             Ok(index) => {
                 self.palette_index_rx = None;
+                self.palette_progress = None;
                 self.palette_index = Some(index);
                 self.refresh_body_palettes();
                 self.refresh_head_palettes();
@@ -569,6 +594,7 @@ impl SpriteEditorApp {
             Err(mpsc::TryRecvError::Empty) => {}
             Err(mpsc::TryRecvError::Disconnected) => {
                 self.palette_index_rx = None;
+                self.palette_progress = None;
             }
         }
     }
@@ -702,7 +728,7 @@ impl SpriteEditorApp {
                 };
                 collect_weapon_paths(browser, &sel.stem, sel.gender)
             } else {
-                collect_sprite_paths(browser)
+                collect_sprite_paths(browser, &self.filter)
             }
         };
         if paths.is_empty() {
@@ -944,7 +970,7 @@ impl SpriteEditorApp {
         }
     }
 
-    fn data_ready(&self) -> bool {
+    pub(crate) fn data_ready(&self) -> bool {
         self.body_classes.is_some() && self.head_classes.is_some()
     }
 
@@ -958,7 +984,7 @@ impl SpriteEditorApp {
         let body_paths: Vec<PathBuf> = self
             .body_classes
             .as_ref()
-            .map(collect_sprite_paths)
+            .map(|b| collect_sprite_paths(b, &ListFilter::default()))
             .unwrap_or_default()
             .into_iter()
             .filter(|p| p.with_extension("act").is_file())
@@ -966,7 +992,7 @@ impl SpriteEditorApp {
         let head_paths_all: Vec<PathBuf> = self
             .head_classes
             .as_ref()
-            .map(collect_sprite_paths)
+            .map(|b| collect_sprite_paths(b, &ListFilter::default()))
             .unwrap_or_default()
             .into_iter()
             .filter(|p| p.with_extension("act").is_file())

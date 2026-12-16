@@ -20,17 +20,45 @@ pub const SLIDER_ZOOM: &str = "Zoom";
 pub const TAB_FOLDER: &str = "Folder";
 pub const TAB_BODY: &str = "Body";
 pub const TAB_HEAD: &str = "Head";
-pub const TAB_WEAPONS: &str = "Weapons";
-pub const TAB_HEADGEARS: &str = "Headgears";
-pub const TAB_BODY_PAL: &str = "Body Pal";
-pub const TAB_HEAD_PAL: &str = "Head Pal";
-pub const TAB_SPRITE: &str = "Sprite";
+pub const TAB_WEAPONS: &str = "Weapon";
+pub const TAB_HEADGEARS: &str = "Headgear";
+pub const TAB_BODY_PAL: &str = "Body pal";
+pub const TAB_HEAD_PAL: &str = "Head pal";
+pub const TITLE_BODY_PAL: &str = "Body palette";
+pub const TITLE_HEAD_PAL: &str = "Head palette";
+pub const NOUN_FOLDERS: &str = "folders";
+pub const NOUN_CLASSES: &str = "classes";
+pub const NOUN_HEADS: &str = "heads";
+pub const NOUN_WEAPONS: &str = "weapons";
+pub const NOUN_HEADGEARS: &str = "headgears";
+pub const NOUN_PALETTES: &str = "palettes";
+pub const LABEL_ALL: &str = "All";
+pub const FILTERED_FOR: &str = "Filtered for";
 
 // --- Panels ---
 
 pub const FOLDER_NONE: &str = "No folder open.";
 pub const FOLDER_EMPTY: &str = "Empty folder.";
-pub const PREVIEW_EMPTY: &str = "Load a .spr/.act pair to preview.";
+pub const EMPTY_TITLE: &str = "Open a data folder";
+pub const EMPTY_BODY: &str = "Choose the data/ folder extracted from the client. Bodies, heads, weapons and palettes are indexed on first open.";
+pub const EMPTY_HINT: &str = "Expects data/sprite and data/palette";
+pub const INDEXING_HINT: &str = "Lists fill in as soon as indexing finishes.";
+pub const PICK_TITLE: &str = "Pick a body to start";
+pub const PICK_HINT: &str = "Choose a class in the list, or press Random.";
+pub const RULER_10PX: &str = "10 px";
+pub const OUTFIT: &str = "Outfit";
+pub const NONE: &str = "None";
+pub const SPRITE_DETAILS: &str = "Sprite details";
+pub const ATTACHED_LAYERS: &str = "Attached layers";
+pub const FACT_SPR: &str = "SPR";
+pub const FACT_ACT: &str = "ACT";
+pub const FACT_IMAGES: &str = "Images";
+pub const FACT_ACTIONS: &str = "Actions";
+pub const FACT_LAYERS: &str = "Layers";
+pub const FACT_ANCHORS: &str = "Anchors";
+pub const BTN_REWIND: &str = "Back to first frame";
+pub const LABEL_INTERVAL: &str = "Interval";
+pub const UNIT_MS: &str = "ms";
 pub const CLASS_SELECT_BODY: &str = "Select a body first.";
 pub const CLASS_NO_SPRITE: &str = "No sprites.";
 pub const CLASS_NO_WEAPON: &str = "No weapon for this body.";
@@ -191,32 +219,8 @@ pub fn status_anchor_offset(action: usize, dx: i32, dy: i32) -> String {
     format!("Anchor action {action}: ({dx}, {dy})")
 }
 
-pub fn spr_version(v: f32) -> String {
-    format!("SPR v{v:.1}")
-}
-
-pub fn act_version(v: f32) -> String {
-    format!("ACT v{v:.1}")
-}
-
 pub fn images_counts(pal: usize, rgba: usize) -> String {
-    format!("Images: {pal} pal + {rgba} rgba")
-}
-
-pub fn actions_count(n: usize) -> String {
-    format!("Actions: {n}")
-}
-
-pub fn interval_ms(ms: f32) -> String {
-    format!("Interval: {ms:.0} ms")
-}
-
-pub fn layers_count(n: usize) -> String {
-    format!("Layers: {n}")
-}
-
-pub fn anchors_count(n: usize) -> String {
-    format!("Anchors: {n}")
+    format!("{pal} pal + {rgba} rgba")
 }
 
 pub fn event_label(id: i32, name: &str) -> String {
@@ -224,19 +228,37 @@ pub fn event_label(id: i32, name: &str) -> String {
 }
 
 pub fn anchor_offset_label(action: usize) -> String {
-    format!("Anchor offset (action {action})")
+    format!("Anchor offset · action {action}")
 }
-
-pub fn attached_head(name: &str) -> String {
-    format!("Head: {name}")
+pub fn anchors_label(action: usize) -> String {
+    format!("Anchors · action {action}")
 }
-
-pub fn attached_weapon(name: &str) -> String {
-    format!("Weapon: {name}")
+pub fn search_hint(noun: &str) -> String {
+    format!("Search {noun}")
 }
-
-pub fn attached_headgear(name: &str) -> String {
-    format!("Headgear: {name}")
+pub fn no_match(query: &str) -> String {
+    format!("No match for \u{201c}{}\u{201d}.", query.trim())
+}
+pub fn remove_label(slot: &str) -> String {
+    format!("Remove {slot}")
+}
+pub fn outfit_count(set: usize, total: usize) -> String {
+    format!("{set} of {total} set")
+}
+pub fn progress_text(done: &str, total: &str, unit: &str) -> String {
+    format!("{done} / {total} {unit}")
+}
+pub fn zoom_badge(zoom: &str) -> String {
+    format!("{zoom} · nearest")
+}
+pub fn sprite_badge(name: &str, action: usize, frame: usize, last_frame: usize) -> String {
+    format!("{name} · Action {action} · Frame {frame} / {last_frame}")
+}
+pub fn idle_meta(zoom: &str, action: usize, frame: usize, last_frame: usize) -> String {
+    format!("{zoom} · Action {action} · Frame {frame}/{last_frame}")
+}
+pub fn idle_zoom(zoom: &str) -> String {
+    format!("Zoom {zoom}")
 }
 
 pub fn missing_spr(path: impl std::fmt::Display) -> String {

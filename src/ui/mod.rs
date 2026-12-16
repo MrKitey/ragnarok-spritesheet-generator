@@ -1,8 +1,9 @@
-mod busy;
 mod class;
+mod details;
 mod folder;
-mod headgear;
+mod header;
 mod palette;
+mod playback;
 mod preview;
-mod sprite;
 mod tabs;
+pub(crate) mod theme;

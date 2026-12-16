@@ -31,7 +31,13 @@ Binary name: `ragnarok-spritesheet-generator`.
 
 **Reset** clears every selected sprite and palette. Clicking a selected Body, Head, Weapon, or Headgear again deselects it.
 
-Side tabs: Folder, Body, Head, Weapons, Headgears, Body Pal, Head Pal, Sprite.
+Layout: header toolbar, category rail, list browser, preview with playback bar, Outfit panel, status bar.
+
+- Rail: Folder, Body, Head, Weapon, Headgear, Body pal, Head pal.
+- Browser: search box, plus an All / Male / Female filter for Body, Head and Headgear. Arrow keys step through the filtered list.
+- Outfit: shows the six slots. Click a slot to open its list, click X to remove it.
+- Sprite details: SPR/ACT facts, anchors and per-action anchor offset.
+- Status bar: palette indexing and export progress.
 
 ## Expected data layout
 
@@ -51,7 +57,7 @@ See [folders.md](folders.md) for full trees, classes, and mounts.
 |--------|------|
 | `main.rs` | eframe / wgpu entry |
 | `app.rs` | UI state and async jobs |
-| `ui/` | egui panels |
+| `ui/` | egui panels, `ui/theme.rs` holds colors, fonts and icons |
 | `strings.rs` | User-facing English strings |
 | `spr.rs` / `act.rs` / `pal.rs` | Binary parsers |
 | `scan.rs` | RO folder walk |
@@ -66,6 +72,10 @@ See [folders.md](folders.md) for full trees, classes, and mounts.
 On Windows, wgpu prefers DX12, then Vulkan.
 
 This avoids Vulkan crashes on Intel UHD.
+
+## Assets
+
+`assets/icons/` holds the SVG icons. `assets/fonts/` embeds Inter 4.1 and JetBrains Mono 2.304, both under the SIL Open Font License (license files alongside).
 
 ## Repo notes
 

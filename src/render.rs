@@ -155,6 +155,7 @@ pub fn build_spritesheet(
     extras: &[(&SprFile, &ActFile, AttachMode)],
     padding: i32,
     anchor_delta_for: &dyn Fn(usize) -> (i32, i32),
+    on_action: &dyn Fn(usize),
 ) -> Result<RenderedFrame, String> {
     let n_actions = base_act.actions.len();
     if n_actions == 0 {
@@ -208,6 +209,7 @@ pub fn build_spritesheet(
             row.push(Some(rf));
         }
         rendered.push(row);
+        on_action(action_idx);
     }
 
     let cell_w = (max_left + max_right).ceil().max(1.0) as u32;
@@ -655,7 +657,12 @@ mod tests {
     #[test]
     fn build_sheet_one_action() {
         let (spr, act) = mini_pair();
-        let sheet = build_spritesheet(&spr, &act, &[], 2, &|_| (0, 0)).expect("sheet");
+        let calls = std::cell::Cell::new(0);
+        let sheet = build_spritesheet(&spr, &act, &[], 2, &|_| (0, 0), &|_| {
+            calls.set(calls.get() + 1)
+        })
+        .expect("sheet");
+        assert_eq!(calls.get(), act.actions.len());
         assert!(sheet.width >= 2);
         assert!(sheet.height >= 2);
         assert_eq!(sheet.pixels.len(), (sheet.width * sheet.height * 4) as usize);

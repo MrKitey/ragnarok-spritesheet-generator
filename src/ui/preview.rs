@@ -1,12 +1,72 @@
 use crate::app::SpriteEditorApp;
-use eframe::egui;
+use crate::ui::header::zoom_text;
+use crate::ui::theme;
+use eframe::egui::{self, Color32, Pos2, RichText, Stroke, Vec2};
+use sprite_editor::strings;
 
 impl SpriteEditorApp {
-    pub(crate) fn draw_preview(&mut self, ui: &mut egui::Ui) {
-        let Some(rendered) = self.current_render() else {
-            ui.centered_and_justified(|ui| {
-                ui.label(sprite_editor::strings::PREVIEW_EMPTY);
+    /// Center area: dotted canvas with empty, indexing, pick-a-body or sprite state.
+    pub(crate) fn draw_center(&mut self, ui: &mut egui::Ui) {
+        let rect = ui.max_rect();
+        paint_dots(ui.painter(), rect);
+
+        if self.folder.is_none() {
+            centered(ui, 230.0, |ui| {
+                let (r, _) = ui.allocate_exact_size(Vec2::splat(56.0), egui::Sense::hover());
+                ui.painter().rect_filled(r, 14, theme::CONTROL);
+                egui::Image::new(theme::ICON_FOLDER)
+                    .tint(theme::ACCENT)
+                    .paint_at(ui, egui::Rect::from_center_size(r.center(), Vec2::splat(28.0)));
+                ui.add_space(6.0);
+                ui.label(RichText::new(strings::EMPTY_TITLE).size(20.0).family(theme::semibold()));
+                ui.allocate_ui(Vec2::new(380.0, 0.0), |ui| {
+                    ui.label(RichText::new(strings::EMPTY_BODY).color(theme::SUBTLE));
+                });
+                ui.add_space(6.0);
+                if theme::accent_button(ui, None, strings::BTN_OPEN_FOLDER).clicked() {
+                    self.open_folder();
+                }
+                ui.label(RichText::new(strings::EMPTY_HINT).font(theme::mono(12.0)).color(theme::MUTED));
             });
+            return;
+        }
+
+        if self.base.is_none() {
+            if let Some((label, done, total)) = self.current_task().filter(|_| self.busy.is_none()) {
+                centered(ui, 140.0, |ui| {
+                    ui.add(egui::Spinner::new().size(32.0).color(theme::ACCENT));
+                    ui.label(RichText::new(format!("{label}…")).size(15.0).color(theme::TEXT));
+                    ui.label(RichText::new(strings::INDEXING_HINT).size(12.0).color(theme::SUBTLE));
+                    theme::progress_bar(ui, done, total, 240.0);
+                    ui.label(
+                        RichText::new(strings::progress_text(
+                            &theme::fmt_n(done),
+                            &theme::fmt_n(total),
+                            strings::NOUN_FOLDERS,
+                        ))
+                        .font(theme::mono(12.0))
+                        .color(theme::SUBTLE),
+                    );
+                });
+            } else {
+                centered(ui, 90.0, |ui| {
+                    ui.add(
+                        egui::Image::new(theme::ICON_BODY)
+                            .fit_to_exact_size(Vec2::splat(32.0))
+                            .tint(theme::SUBTLE),
+                    );
+                    ui.label(RichText::new(strings::PICK_TITLE).size(15.0).color(theme::TEXT));
+                    ui.label(RichText::new(strings::PICK_HINT).size(12.0).color(theme::SUBTLE));
+                });
+            }
+            return;
+        }
+
+        self.draw_preview(ui);
+    }
+
+    fn draw_preview(&mut self, ui: &mut egui::Ui) {
+        let Some(rendered) = self.current_render() else {
             return;
         };
 
@@ -14,18 +74,9 @@ impl SpriteEditorApp {
         let key = format!(
             "{}:{}:{}:{}:{}:{}:{}:{}",
             self.base.as_ref().map(|b| b.name.as_str()).unwrap_or(""),
-            self.attach
-                .as_ref()
-                .map(|a| a.name.as_str())
-                .unwrap_or(""),
-            self.weapon
-                .as_ref()
-                .map(|w| w.name.as_str())
-                .unwrap_or(""),
-            self.headgear
-                .as_ref()
-                .map(|h| h.name.as_str())
-                .unwrap_or(""),
+            self.attach.as_ref().map(|a| a.name.as_str()).unwrap_or(""),
+            self.weapon.as_ref().map(|w| w.name.as_str()).unwrap_or(""),
+            self.headgear.as_ref().map(|h| h.name.as_str()).unwrap_or(""),
             self.action_idx,
             self.frame_idx,
             adx,
@@ -55,36 +106,38 @@ impl SpriteEditorApp {
             ui.available_size().max(size + egui::vec2(40.0, 40.0)),
             egui::Sense::click_and_drag(),
         );
-
         let painter = ui.painter_at(rect);
-        painter.rect_filled(rect, 0.0, egui::Color32::from_rgb(40, 44, 52));
 
         let start = rect.center() - size * 0.5;
         let img_rect = egui::Rect::from_min_size(start, size);
         if self.show_checker {
-            let cell = 8.0 * self.zoom;
-            paint_checker(&painter, img_rect, cell);
+            paint_checker(&painter, img_rect, 8.0 * self.zoom);
         }
+        painter.rect_stroke(img_rect, 0, Stroke::new(1.0, theme::BORDER), egui::StrokeKind::Outside);
 
         painter.image(
             tex.id(),
             img_rect,
             egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-            egui::Color32::WHITE,
+            Color32::WHITE,
         );
 
         if self.show_origin {
             let ox = img_rect.min.x + rendered.origin_x * self.zoom;
             let oy = img_rect.min.y + rendered.origin_y * self.zoom;
-            let c = egui::pos2(ox, oy);
-            painter.line_segment(
-                [c + egui::vec2(-6.0, 0.0), c + egui::vec2(6.0, 0.0)],
-                egui::Stroke::new(1.0, egui::Color32::LIGHT_BLUE),
-            );
-            painter.line_segment(
-                [c + egui::vec2(0.0, -6.0), c + egui::vec2(0.0, 6.0)],
-                egui::Stroke::new(1.0, egui::Color32::LIGHT_BLUE),
-            );
+            let s = Stroke::new(1.0, Color32::WHITE.gamma_multiply(0.55));
+            painter.extend(egui::Shape::dashed_line(
+                &[Pos2::new(ox, img_rect.min.y), Pos2::new(ox, img_rect.max.y)],
+                s,
+                3.0,
+                3.0,
+            ));
+            painter.extend(egui::Shape::dashed_line(
+                &[Pos2::new(img_rect.min.x, oy), Pos2::new(img_rect.max.x, oy)],
+                s,
+                3.0,
+                3.0,
+            ));
         }
 
         let body_screen = rendered.body_anchor.map(|(ax, ay)| {
@@ -95,27 +148,59 @@ impl SpriteEditorApp {
         });
 
         if self.show_anchors {
+            let s = Stroke::new(1.5, theme::ACCENT);
             for (ax, ay) in &rendered.anchors {
                 let p = egui::pos2(
                     img_rect.min.x + *ax * self.zoom,
                     img_rect.min.y + *ay * self.zoom,
                 );
-                painter.circle_stroke(p, 4.0, egui::Stroke::new(1.5, egui::Color32::RED));
-                painter.line_segment(
-                    [p + egui::vec2(-8.0, 0.0), p + egui::vec2(8.0, 0.0)],
-                    egui::Stroke::new(1.0, egui::Color32::RED),
-                );
-                painter.line_segment(
-                    [p + egui::vec2(0.0, -8.0), p + egui::vec2(0.0, 8.0)],
-                    egui::Stroke::new(1.0, egui::Color32::RED),
+                painter.rect_stroke(
+                    egui::Rect::from_center_size(p, Vec2::splat(8.0)),
+                    0,
+                    s,
+                    egui::StrokeKind::Middle,
                 );
             }
             if let Some(p) = body_screen {
-                painter.circle_filled(p, 3.0, egui::Color32::YELLOW);
+                painter.circle_filled(p, 3.0, theme::ACCENT_SOFT);
             }
         }
 
-        // Drag body anchor (yellow handle when anchors visible, or always hit-test).
+        // Overlays: zoom badge, sprite badge, 10 px ruler.
+        let n_frames = self
+            .base
+            .as_ref()
+            .and_then(|b| b.act.actions.get(self.action_idx))
+            .map_or(0, |a| a.frames.len());
+        let name = self.base.as_ref().map(|b| b.name.as_str()).unwrap_or("");
+        paint_badge(
+            &painter,
+            rect.left_top() + Vec2::new(12.0, 12.0),
+            egui::Align2::LEFT_TOP,
+            &strings::zoom_badge(&zoom_text(self.zoom)),
+        );
+        paint_badge(
+            &painter,
+            rect.right_top() + Vec2::new(-12.0, 12.0),
+            egui::Align2::RIGHT_TOP,
+            &strings::sprite_badge(name, self.action_idx, self.frame_idx, n_frames.saturating_sub(1)),
+        );
+        let base = rect.left_bottom() + Vec2::new(16.0, -30.0);
+        let w = 10.0 * self.zoom;
+        let s = Stroke::new(1.0, theme::MUTED);
+        painter.line(
+            vec![base, base + Vec2::new(0.0, 6.0), base + Vec2::new(w, 6.0), base + Vec2::new(w, 0.0)],
+            s,
+        );
+        painter.text(
+            base + Vec2::new(0.0, 10.0),
+            egui::Align2::LEFT_TOP,
+            strings::RULER_10PX,
+            theme::mono(11.0),
+            theme::MUTED,
+        );
+
+        // Drag body anchor.
         let hit_r = 12.0;
         let near_handle = body_screen
             .zip(resp.hover_pos())
@@ -135,22 +220,53 @@ impl SpriteEditorApp {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
             let d = resp.drag_delta() / self.zoom;
             let (ox, oy) = self.current_anchor_offset();
-            self.set_anchor_offset(
-                ox + d.x.round() as i32,
-                oy + d.y.round() as i32,
-            );
+            self.set_anchor_offset(ox + d.x.round() as i32, oy + d.y.round() as i32);
         }
     }
 }
 
+/// Vertically centers a column of `height` px in the remaining space.
+fn centered(ui: &mut egui::Ui, height: f32, add: impl FnOnce(&mut egui::Ui)) {
+    ui.vertical_centered(|ui| {
+        ui.add_space(((ui.available_height() - height) / 2.0).max(0.0));
+        ui.spacing_mut().item_spacing.y = 10.0;
+        add(ui);
+    });
+}
+
+fn paint_dots(painter: &egui::Painter, rect: egui::Rect) {
+    let step = 24.0;
+    let mut y = rect.min.y + step / 2.0;
+    while y < rect.max.y {
+        let mut x = rect.min.x + step / 2.0;
+        while x < rect.max.x {
+            painter.circle_filled(Pos2::new(x, y), 1.0, theme::DOT);
+            x += step;
+        }
+        y += step;
+    }
+}
+
+fn paint_badge(painter: &egui::Painter, pos: Pos2, align: egui::Align2, text: &str) {
+    let galley = painter.layout_no_wrap(text.to_owned(), theme::mono(12.0), theme::TEXT_2);
+    let size = galley.size() + Vec2::new(16.0, 8.0);
+    let rect = align.anchor_size(pos, size);
+    painter.rect(
+        rect,
+        6,
+        Color32::from_rgb(0x1f, 0x21, 0x26),
+        Stroke::new(1.0, theme::BORDER),
+        egui::StrokeKind::Inside,
+    );
+    painter.galley(rect.min + Vec2::new(8.0, 4.0), galley, theme::TEXT_2);
+}
+
 fn paint_checker(painter: &egui::Painter, rect: egui::Rect, cell: f32) {
-    let c1 = egui::Color32::from_rgb(55, 58, 65);
-    let c2 = egui::Color32::from_rgb(70, 74, 82);
     let cols = (rect.width() / cell).ceil() as i32;
     let rows = (rect.height() / cell).ceil() as i32;
     for y in 0..rows {
         for x in 0..cols {
-            let color = if (x + y) % 2 == 0 { c1 } else { c2 };
+            let color = if (x + y) % 2 == 0 { theme::CHECK_A } else { theme::CHECK_B };
             let min = rect.min + egui::vec2(x as f32 * cell, y as f32 * cell);
             let max = (min + egui::vec2(cell, cell)).min(rect.max);
             painter.rect_filled(egui::Rect::from_min_max(min, max), 0.0, color);
