@@ -58,7 +58,7 @@ impl SpriteEditorApp {
                     .inner
                     .clicked()
                 {
-                    self.export_spritesheet();
+                    self.open_export_dialog();
                 }
             });
         });

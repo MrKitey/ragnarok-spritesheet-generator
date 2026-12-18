@@ -1,6 +1,6 @@
 [package]
 name = "ragnarok-spritesheet-generator"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 
 [lib]
@@ -19,6 +19,7 @@ image = { version = "0.25.10", default-features = false, features = ["png"] }
 rand = "0.10.3"
 rfd = "0.17.2"
 thiserror = "2"
+zip = { version = "9.10.0", default-features = false }
 
 # Ensure DX12 + Vulkan compile on Windows (runtime fallback).
 [dev-dependencies]

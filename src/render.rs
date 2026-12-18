@@ -147,25 +147,30 @@ fn fallback_frame<'a>(act: &'a ActFile, action: usize, frame: usize) -> Option<&
         .or_else(|| action_frame(act, 0, 0))
 }
 
-/// Build a spritesheet: one action per row, frames left to right.
+/// Build a spritesheet: one row per listed action, frames left to right.
 /// Cells are origin-aligned. Extra layers use the same fallback as the preview.
 pub fn build_spritesheet(
     base_spr: &SprFile,
     base_act: &ActFile,
+    actions: &[usize],
     extras: &[(&SprFile, &ActFile, AttachMode)],
     padding: i32,
     anchor_delta_for: &dyn Fn(usize) -> (i32, i32),
     on_action: &dyn Fn(usize),
 ) -> Result<RenderedFrame, String> {
-    let n_actions = base_act.actions.len();
+    let actions: Vec<usize> = actions
+        .iter()
+        .copied()
+        .filter(|&i| i < base_act.actions.len())
+        .collect();
+    let n_actions = actions.len();
     if n_actions == 0 {
         return Err(crate::strings::ERR_NO_ACTION_EXPORT.into());
     }
 
-    let max_frames = base_act
-        .actions
+    let max_frames = actions
         .iter()
-        .map(|a| a.frames.len())
+        .map(|&i| base_act.actions[i].frames.len())
         .max()
         .unwrap_or(0);
     if max_frames == 0 {
@@ -178,7 +183,7 @@ pub fn build_spritesheet(
     let mut max_top = 0.0f32;
     let mut max_bottom = 0.0f32;
 
-    for action_idx in 0..n_actions {
+    for &action_idx in &actions {
         let n = base_act.actions[action_idx].frames.len();
         let mut row = Vec::with_capacity(max_frames);
         for frame_idx in 0..max_frames {
@@ -218,13 +223,13 @@ pub fn build_spritesheet(
     let sheet_h = cell_h.saturating_mul(n_actions as u32).max(1);
     let mut pixels = vec![0u8; (sheet_w as usize) * (sheet_h as usize) * 4];
 
-    for (action_idx, row) in rendered.iter().enumerate() {
+    for (row_idx, row) in rendered.iter().enumerate() {
         for (frame_idx, cell) in row.iter().enumerate() {
             let Some(rf) = cell else {
                 continue;
             };
             let dest_x = frame_idx as u32 * cell_w;
-            let dest_y = action_idx as u32 * cell_h;
+            let dest_y = row_idx as u32 * cell_h;
             let ox = (max_left - rf.origin_x).round() as i32;
             let oy = (max_top - rf.origin_y).round() as i32;
             blit_rgba(
@@ -658,7 +663,7 @@ mod tests {
     fn build_sheet_one_action() {
         let (spr, act) = mini_pair();
         let calls = std::cell::Cell::new(0);
-        let sheet = build_spritesheet(&spr, &act, &[], 2, &|_| (0, 0), &|_| {
+        let sheet = build_spritesheet(&spr, &act, &[0], &[], 2, &|_| (0, 0), &|_| {
             calls.set(calls.get() + 1)
         })
         .expect("sheet");
@@ -666,5 +671,12 @@ mod tests {
         assert!(sheet.width >= 2);
         assert!(sheet.height >= 2);
         assert_eq!(sheet.pixels.len(), (sheet.width * sheet.height * 4) as usize);
+    }
+
+    #[test]
+    fn build_sheet_rejects_empty_or_unknown_actions() {
+        let (spr, act) = mini_pair();
+        assert!(build_spritesheet(&spr, &act, &[], &[], 2, &|_| (0, 0), &|_| {}).is_err());
+        assert!(build_spritesheet(&spr, &act, &[99], &[], 2, &|_| (0, 0), &|_| {}).is_err());
     }
 }

@@ -25,7 +25,7 @@ Binary name: `ragnarok-spritesheet-generator`.
 1. Open a `data` folder or a `.spr` / `.act` pair.
 2. Pick Body, Head, Weapons, Headgears, and palettes.
 3. Preview actions and frames.
-4. Export a PNG spritesheet.
+4. Export: pick the actions, then one PNG, a zip of PNGs, or a folder of PNGs (one per action).
 
 **Random** picks a random body + head combo.
 
@@ -37,6 +37,7 @@ Layout: header toolbar, category rail, list browser, preview with playback bar, 
 - Browser: search box, plus an All / Male / Female filter for Body, Head and Headgear. Arrow keys step through the filtered list.
 - Outfit: shows the six slots. Click a slot to open its list, click X to remove it.
 - Sprite details: SPR/ACT facts, anchors and per-action anchor offset.
+- Actions: list of actions. Click an index to select it, edit the name to rename it. Names are used in exported file names.
 - Status bar: palette indexing and export progress.
 
 ## Expected data layout

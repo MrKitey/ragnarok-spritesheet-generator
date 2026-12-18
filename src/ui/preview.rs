@@ -71,17 +71,32 @@ impl SpriteEditorApp {
         };
 
         let (adx, ady) = self.current_anchor_offset();
-        let key = format!(
-            "{}:{}:{}:{}:{}:{}:{}:{}",
+        let action_key = format!(
+            "{}:{}:{}:{}:{}:{}:{}",
             self.base.as_ref().map(|b| b.name.as_str()).unwrap_or(""),
             self.attach.as_ref().map(|a| a.name.as_str()).unwrap_or(""),
             self.weapon.as_ref().map(|w| w.name.as_str()).unwrap_or(""),
             self.headgear.as_ref().map(|h| h.name.as_str()).unwrap_or(""),
             self.action_idx,
-            self.frame_idx,
             adx,
             ady
         );
+        let key = format!("{action_key}:{}", self.frame_idx);
+
+        // Union of every frame of the action, so the cell keeps one size while playing.
+        if self.action_box.as_ref().is_none_or(|(k, _)| *k != action_key) {
+            let mut b = [0.0f32; 4];
+            let mut f = 0;
+            while let Some(rf) = self.render_frame_at(f) {
+                b[0] = b[0].max(rf.origin_x);
+                b[1] = b[1].max(rf.origin_y);
+                b[2] = b[2].max(rf.width as f32 - rf.origin_x);
+                b[3] = b[3].max(rf.height as f32 - rf.origin_y);
+                f += 1;
+            }
+            self.action_box = Some((action_key, b));
+        }
+        let [left, top, right, bottom] = self.action_box.as_ref().map_or([0.0; 4], |(_, b)| *b);
 
         if self.texture_key != key || self.texture.is_none() {
             let color = egui::ColorImage::from_rgba_unmultiplied(
@@ -97,23 +112,24 @@ impl SpriteEditorApp {
         }
 
         let tex = self.texture.as_ref().unwrap();
-        let size = egui::vec2(
-            rendered.width as f32 * self.zoom,
-            rendered.height as f32 * self.zoom,
-        );
+        let z = self.zoom;
+        let size = egui::vec2(rendered.width as f32, rendered.height as f32) * z;
+        let cell_size = egui::vec2(left + right, top + bottom) * z;
 
         let (rect, resp) = ui.allocate_exact_size(
-            ui.available_size().max(size + egui::vec2(40.0, 40.0)),
+            ui.available_size().max(cell_size + egui::vec2(40.0, 40.0)),
             egui::Sense::click_and_drag(),
         );
         let painter = ui.painter_at(rect);
 
-        let start = rect.center() - size * 0.5;
+        let cell = egui::Rect::from_center_size(rect.center(), cell_size);
+        // Origin stays at the same screen point for every frame of the action.
+        let start = cell.min + egui::vec2(left - rendered.origin_x, top - rendered.origin_y) * z;
         let img_rect = egui::Rect::from_min_size(start, size);
         if self.show_checker {
-            paint_checker(&painter, img_rect, 8.0 * self.zoom);
+            paint_checker(&painter, cell, 8.0 * z);
         }
-        painter.rect_stroke(img_rect, 0, Stroke::new(1.0, theme::BORDER), egui::StrokeKind::Outside);
+        painter.rect_stroke(cell, 0, Stroke::new(1.0, theme::BORDER), egui::StrokeKind::Outside);
 
         painter.image(
             tex.id(),
@@ -127,13 +143,13 @@ impl SpriteEditorApp {
             let oy = img_rect.min.y + rendered.origin_y * self.zoom;
             let s = Stroke::new(1.0, Color32::WHITE.gamma_multiply(0.55));
             painter.extend(egui::Shape::dashed_line(
-                &[Pos2::new(ox, img_rect.min.y), Pos2::new(ox, img_rect.max.y)],
+                &[Pos2::new(ox, cell.min.y), Pos2::new(ox, cell.max.y)],
                 s,
                 3.0,
                 3.0,
             ));
             painter.extend(egui::Shape::dashed_line(
-                &[Pos2::new(img_rect.min.x, oy), Pos2::new(img_rect.max.x, oy)],
+                &[Pos2::new(cell.min.x, oy), Pos2::new(cell.max.x, oy)],
                 s,
                 3.0,
                 3.0,

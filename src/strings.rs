@@ -77,6 +77,21 @@ pub const LABEL_FRAME: &str = "Frame";
 pub const LABEL_MALE: &str = "Male";
 pub const LABEL_FEMALE: &str = "Female";
 pub const FILTER_PNG: &str = "PNG";
+pub const FILTER_ZIP: &str = "Zip";
+pub const EXPORT_TITLE: &str = "Export spritesheet";
+pub const EXPORT_MODE_SINGLE: &str = "One image, one row per action";
+pub const EXPORT_MODE_ZIP: &str = "One PNG per action, in a zip";
+pub const EXPORT_MODE_FOLDER: &str = "One PNG per action, in a folder";
+pub const BTN_EXPORT: &str = "Export";
+pub const BTN_CANCEL: &str = "Cancel";
+pub const BTN_ALL: &str = "All";
+pub const BTN_NONE: &str = "None";
+
+/// Player action groups, 8 directions each (roBrowser EntityAction.js, TYPE_PC).
+pub const RO_ACTIONS: [&str; 13] = [
+    "Idle", "Walk", "Sit", "Pick up", "Ready", "Attack 1", "Hurt", "Freeze", "Die", "Freeze 2",
+    "Attack 2", "Attack 3", "Skill",
+];
 
 // --- Jobs ---
 
@@ -133,6 +148,22 @@ pub fn status_export_ok(
     n_actions: usize,
 ) -> String {
     format!("Export: {path} ({width}x{height}, {n_actions} actions)")
+}
+
+pub fn status_export_files(path: impl std::fmt::Display, n_actions: usize) -> String {
+    format!("Export: {path} ({n_actions} files)")
+}
+
+pub fn export_selected(n: usize, total: usize) -> String {
+    format!("{n} of {total} actions")
+}
+
+/// RO names ("Walk 3") for player class sprites, "Action N" otherwise.
+pub fn default_action_name(action: usize, ro_class: bool) -> String {
+    match RO_ACTIONS.get(action / 8) {
+        Some(group) if ro_class => format!("{group} {}", action % 8),
+        _ => format!("Action {action}"),
+    }
 }
 
 pub fn status_headgear(name: &str) -> String {
@@ -271,4 +302,17 @@ pub fn missing_act(path: impl std::fmt::Display) -> String {
 
 pub fn no_dx12_vulkan(count: usize) -> String {
     format!("{ERR_NO_DX12_VULKAN_PREFIX}{count}{ERR_NO_DX12_VULKAN_SUFFIX}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn action_names() {
+        assert_eq!(default_action_name(9, true), "Walk 1");
+        assert_eq!(default_action_name(103, true), "Skill 7");
+        assert_eq!(default_action_name(104, true), "Action 104");
+        assert_eq!(default_action_name(9, false), "Action 9");
+    }
 }

@@ -3,6 +3,7 @@ use rand::seq::IndexedRandom;
 use sprite_editor::compose::{
     compose_frame, load_pair, sprite_sel_from_name, RandomResult, SpritePair, SpriteSel,
 };
+use sprite_editor::export;
 use sprite_editor::jobs::{BusyJob, Progress};
 use sprite_editor::names::{self, Gender};
 use sprite_editor::pal;
@@ -86,6 +87,23 @@ pub struct SpriteEditorApp {
     /// Runtime body-anchor offset per action index. Reset removes the entry.
     pub(crate) anchor_offsets: HashMap<usize, (i32, i32)>,
     pub(crate) dragging_anchor: bool,
+    /// User renames per action index. Cleared with the body.
+    pub(crate) action_names: HashMap<usize, String>,
+    /// Preview cell of the current action: key + (left, top, right, bottom) around origin.
+    pub(crate) action_box: Option<(String, [f32; 4])>,
+    pub(crate) export: Option<ExportDialog>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ExportMode {
+    Single,
+    Zip,
+    Folder,
+}
+
+pub(crate) struct ExportDialog {
+    pub(crate) selected: Vec<bool>,
+    pub(crate) mode: ExportMode,
 }
 
 impl Default for SpriteEditorApp {
@@ -120,13 +138,16 @@ impl Default for SpriteEditorApp {
             zoom: 3.0,
             show_anchors: false,
             show_origin: true,
-            show_checker: true,
+            show_checker: false,
             status: strings::STATUS_OPEN_HINT.into(),
             texture: None,
             texture_key: String::new(),
             busy: None,
             anchor_offsets: HashMap::new(),
             dragging_anchor: false,
+            action_names: HashMap::new(),
+            action_box: None,
+            export: None,
         }
     }
 }
@@ -189,6 +210,10 @@ impl eframe::App for SpriteEditorApp {
                     .show(ui, |ui| ui.add_enabled_ui(!busy, |ui| self.draw_playback(ui)));
                 self.draw_center(ui);
             });
+
+        if self.export.is_some() {
+            self.draw_export_dialog(ui.ctx());
+        }
     }
 }
 
@@ -287,7 +312,27 @@ impl SpriteEditorApp {
         }
     }
 
-    pub(crate) fn export_spritesheet(&mut self) {
+    pub(crate) fn action_name(&self, action: usize) -> String {
+        if let Some(name) = self.action_names.get(&action) {
+            return name.clone();
+        }
+        let n = self.base.as_ref().map_or(0, |b| b.act.actions.len());
+        let ro_class = self.body_sel.is_some() && n.is_multiple_of(8) && n <= 8 * strings::RO_ACTIONS.len();
+        strings::default_action_name(action, ro_class)
+    }
+
+    pub(crate) fn open_export_dialog(&mut self) {
+        let Some(base) = &self.base else {
+            self.status = strings::STATUS_NO_EXPORT.into();
+            return;
+        };
+        self.export = Some(ExportDialog {
+            selected: vec![true; base.act.actions.len()],
+            mode: ExportMode::Single,
+        });
+    }
+
+    pub(crate) fn export_spritesheet(&mut self, actions: Vec<usize>, mode: ExportMode) {
         if self.busy.is_some() {
             return;
         }
@@ -296,18 +341,26 @@ impl SpriteEditorApp {
             return;
         };
 
-        let default_name = format!("{}_sheet.png", base.name);
-        let Some(path) = rfd::FileDialog::new()
-            .add_filter(strings::FILTER_PNG, &["png"])
-            .set_file_name(&default_name)
-            .save_file()
-        else {
+        let dialog = rfd::FileDialog::new();
+        let path = match mode {
+            ExportMode::Single => dialog
+                .add_filter(strings::FILTER_PNG, &["png"])
+                .set_file_name(format!("{}_sheet.png", base.name))
+                .save_file(),
+            ExportMode::Zip => dialog
+                .add_filter(strings::FILTER_ZIP, &["zip"])
+                .set_file_name(format!("{}_actions.zip", base.name))
+                .save_file(),
+            ExportMode::Folder => dialog.pick_folder(),
+        };
+        let Some(path) = path else {
             return;
         };
+        let names: Vec<String> = actions.iter().map(|&i| self.action_name(i)).collect();
 
         let base_spr = Arc::clone(&base.spr);
         let base_act = Arc::clone(&base.act);
-        let n_actions = base.act.actions.len();
+        let n_actions = actions.len();
         let anchor_offsets = self.anchor_offsets.clone();
         let mut extras_owned = Vec::new();
         // Draw order: weapon (origin), head (anchor), headgear (anchor).
@@ -333,25 +386,32 @@ impl SpriteEditorApp {
                     .iter()
                     .map(|(s, a, m)| (s.as_ref(), a.as_ref(), *m))
                     .collect();
-                let sheet = build_spritesheet(
-                    &base_spr,
-                    &base_act,
-                    &extras,
-                    2,
-                    &|action| anchor_offsets.get(&action).copied().unwrap_or((0, 0)),
-                    &|_| progress.step(),
-                )?;
-                let width = sheet.width;
-                let height = sheet.height;
-                let img = image::RgbaImage::from_raw(width, height, sheet.pixels)
-                    .ok_or_else(|| strings::ERR_INVALID_BUFFER.to_string())?;
-                img.save(&path).map_err(|e| e.to_string())?;
-                Ok(strings::status_export_ok(
-                    path.display(),
-                    width,
-                    height,
-                    n_actions,
-                ))
+                let sheet = |rows: &[usize]| {
+                    build_spritesheet(
+                        &base_spr,
+                        &base_act,
+                        rows,
+                        &extras,
+                        2,
+                        &|action| anchor_offsets.get(&action).copied().unwrap_or((0, 0)),
+                        &|_| progress.step(),
+                    )
+                };
+                if mode == ExportMode::Single {
+                    let sheet = sheet(&actions)?;
+                    let (width, height) = (sheet.width, sheet.height);
+                    std::fs::write(&path, export::png_bytes(sheet)?).map_err(|e| e.to_string())?;
+                    return Ok(strings::status_export_ok(path.display(), width, height, n_actions));
+                }
+                let mut files = Vec::with_capacity(n_actions);
+                for (&i, name) in actions.iter().zip(&names) {
+                    files.push((export::file_name(i, name), export::png_bytes(sheet(&[i])?)?));
+                }
+                match mode {
+                    ExportMode::Zip => export::write_zip(&path, &files)?,
+                    _ => export::write_folder(&path, &files)?,
+                }
+                Ok(strings::status_export_files(path.display(), n_actions))
             })();
             let _ = tx.send(JobResult::Export(result));
         });
@@ -417,6 +477,7 @@ impl SpriteEditorApp {
         self.frame_idx = 0;
         self.playing = false;
         self.anchor_offsets.clear();
+        self.action_names.clear();
         self.dragging_anchor = false;
         self.texture_key.clear();
         self.last_tick = Instant::now();
@@ -767,6 +828,7 @@ impl SpriteEditorApp {
                 self.frame_idx = 0;
                 self.playing = false;
                 self.anchor_offsets.clear();
+                self.action_names.clear();
                 self.dragging_anchor = false;
                 self.texture_key.clear();
                 self.last_tick = Instant::now();
@@ -895,6 +957,7 @@ impl SpriteEditorApp {
         self.frame_idx = 0;
         self.playing = false;
         self.anchor_offsets.clear();
+        self.action_names.clear();
         self.dragging_anchor = false;
         if let Some(folder) = &mut self.folder {
             folder.selected = None;
@@ -957,6 +1020,7 @@ impl SpriteEditorApp {
                     self.frame_idx = 0;
                     self.playing = false;
                     self.anchor_offsets.clear();
+                    self.action_names.clear();
                     self.dragging_anchor = false;
                     self.texture_key.clear();
                     self.last_tick = Instant::now();
@@ -1182,11 +1246,16 @@ impl SpriteEditorApp {
     }
 
     pub(crate) fn current_render(&self) -> Option<RenderedFrame> {
+        self.render_frame_at(self.frame_idx)
+    }
+
+    /// Frame `frame_idx` of the current action; None past the last frame.
+    pub(crate) fn render_frame_at(&self, frame_idx: usize) -> Option<RenderedFrame> {
         let base = self.base.as_ref()?;
         compose_frame(
             base,
             self.action_idx,
-            self.frame_idx,
+            frame_idx,
             self.weapon.as_ref(),
             self.attach.as_ref(),
             self.headgear.as_ref(),

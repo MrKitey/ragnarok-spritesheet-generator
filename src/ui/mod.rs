@@ -1,5 +1,6 @@
 mod class;
 mod details;
+mod export;
 mod folder;
 mod header;
 mod palette;

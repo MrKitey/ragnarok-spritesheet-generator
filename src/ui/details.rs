@@ -28,6 +28,10 @@ impl SpriteEditorApp {
                             .id_salt("sprite_details")
                             .default_open(false)
                             .show(ui, |ui| self.draw_sprite_details(ui));
+                        egui::CollapsingHeader::new(RichText::new(strings::FACT_ACTIONS).heading())
+                            .id_salt("actions")
+                            .default_open(false)
+                            .show(ui, |ui| self.draw_actions(ui));
                     });
             });
     }
@@ -195,6 +199,31 @@ impl SpriteEditorApp {
             self.set_anchor_offset(dx, dy);
             self.show_anchors = true;
             self.status = strings::status_anchor_offset(action, dx, dy);
+        }
+    }
+}
+
+impl SpriteEditorApp {
+    /// One row per action: index selects it, the text field renames it.
+    fn draw_actions(&mut self, ui: &mut egui::Ui) {
+        let n = self.base.as_ref().map_or(0, |b| b.act.actions.len());
+        if n == 0 {
+            ui.label(RichText::new(strings::SPRITE_NONE).color(theme::MUTED));
+            return;
+        }
+        for i in 0..n {
+            let mut name = self.action_name(i);
+            ui.horizontal(|ui| {
+                let idx = RichText::new(format!("{i:>3}")).font(theme::mono(12.0));
+                if ui.selectable_label(i == self.action_idx, idx).clicked() {
+                    self.action_idx = i;
+                    self.frame_idx = 0;
+                }
+                let edit = egui::TextEdit::singleline(&mut name).desired_width(f32::INFINITY);
+                if ui.add(edit).changed() {
+                    self.action_names.insert(i, name);
+                }
+            });
         }
     }
 }
